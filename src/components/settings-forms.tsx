@@ -1,13 +1,15 @@
 "use client";
 
-import { useActionState } from "react";
+import { useActionState, useState } from "react";
 import {
   changePasswordAction,
   createTeamMemberAction,
   hireAccountantAction,
+  resetMemberPasswordAction,
   updateProfileAction,
   type ActionResult,
 } from "@/app/actions/org";
+import { PasswordInput } from "@/components/password-input";
 import { Button, Input, Label, Select } from "@/components/ui";
 
 export function HireAccountantForm() {
@@ -28,10 +30,9 @@ export function HireAccountantForm() {
       </div>
       <div>
         <Label htmlFor="hire-password">Password (new accountants only)</Label>
-        <Input
+        <PasswordInput
           id="hire-password"
           name="password"
-          type="password"
           minLength={10}
           placeholder="Min 10 characters — leave blank if already registered"
         />
@@ -87,7 +88,7 @@ export function CreateTeamMemberForm() {
       </div>
       <div>
         <Label htmlFor="password">Temporary password</Label>
-        <Input id="password" name="password" type="password" required minLength={10} />
+        <PasswordInput id="password" name="password" required minLength={10} />
       </div>
       <div>
         <Label htmlFor="role">Role</Label>
@@ -152,21 +153,69 @@ export function PasswordForm() {
     <form action={action} className="space-y-3">
       <div>
         <Label htmlFor="currentPassword">Current password</Label>
-        <Input id="currentPassword" name="currentPassword" type="password" required />
+        <PasswordInput id="currentPassword" name="currentPassword" required />
       </div>
       <div>
         <Label htmlFor="newPassword">New password</Label>
-        <Input id="newPassword" name="newPassword" type="password" required minLength={10} />
+        <PasswordInput id="newPassword" name="newPassword" required minLength={10} />
       </div>
       <div>
         <Label htmlFor="confirmPassword">Confirm new password</Label>
-        <Input id="confirmPassword" name="confirmPassword" type="password" required minLength={10} />
+        <PasswordInput id="confirmPassword" name="confirmPassword" required minLength={10} />
       </div>
       {state?.ok ? <p className="text-sm text-teal-700">Password changed.</p> : null}
       {state?.error ? <p className="text-sm text-rose-700">{state.error}</p> : null}
       <Button type="submit" disabled={pending}>
         Update password
       </Button>
+    </form>
+  );
+}
+
+export function MemberPasswordReset({ memberId, email }: { memberId: string; email: string }) {
+  const [open, setOpen] = useState(false);
+  const [state, action, pending] = useActionState<ActionResult | undefined, FormData>(
+    resetMemberPasswordAction,
+    undefined,
+  );
+
+  if (!open) {
+    return (
+      <Button type="button" size="sm" variant="secondary" onClick={() => setOpen(true)}>
+        Reset password
+      </Button>
+    );
+  }
+
+  return (
+    <form action={action} className="w-56 space-y-2">
+      <input type="hidden" name="memberId" value={memberId} />
+      <PasswordInput
+        name="newPassword"
+        required
+        minLength={10}
+        autoComplete="new-password"
+        placeholder="New password (min 10)"
+        aria-label={`New password for ${email}`}
+      />
+      <PasswordInput
+        name="confirmPassword"
+        required
+        minLength={10}
+        autoComplete="new-password"
+        placeholder="Confirm new password"
+        aria-label={`Confirm new password for ${email}`}
+      />
+      {state?.ok ? <p className="text-sm text-teal-700">{state.message}</p> : null}
+      {state?.error ? <p className="text-sm text-rose-700">{state.error}</p> : null}
+      <div className="flex gap-2">
+        <Button type="submit" size="sm" disabled={pending}>
+          {pending ? "Saving…" : "Save password"}
+        </Button>
+        <Button type="button" size="sm" variant="ghost" onClick={() => setOpen(false)}>
+          Close
+        </Button>
+      </div>
     </form>
   );
 }

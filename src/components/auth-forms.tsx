@@ -6,6 +6,7 @@ import { useSearchParams } from "next/navigation";
 import { toast } from "sonner";
 import { authClient } from "@/lib/auth-client";
 import { signupAction, type ActionResult } from "@/app/actions/org";
+import { PasswordInput } from "@/components/password-input";
 import { Button, Input, Label } from "@/components/ui";
 
 export type SignupMode = "firm" | "client";
@@ -49,10 +50,9 @@ export function LoginForm() {
       </div>
       <div>
         <Label htmlFor="password">Password</Label>
-        <Input
+        <PasswordInput
           id="password"
           name="password"
-          type="password"
           required
           autoComplete="current-password"
         />
@@ -218,10 +218,9 @@ export function SignupForm({ initialMode = "firm" }: { initialMode?: SignupMode 
         </div>
         <div>
           <Label htmlFor="password">Password (min 10 characters)</Label>
-          <Input
+          <PasswordInput
             id="password"
             name="password"
-            type="password"
             required
             minLength={10}
             autoComplete="new-password"

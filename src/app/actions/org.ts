@@ -812,6 +812,95 @@ export async function removeHiredAccountantAction(formData: FormData): Promise<v
   revalidatePath("/app/settings");
 }
 
+const memberPasswordSchema = z
+  .object({
+    memberId: z.string().min(1),
+    newPassword: z.string().min(10, "Password must be at least 10 characters.").max(128),
+    confirmPassword: z.string(),
+  })
+  .refine((data) => data.newPassword === data.confirmPassword, {
+    message: "Passwords do not match",
+    path: ["confirmPassword"],
+  });
+
+/**
+ * Owner / admin sets a new password for a team member or hired accountant.
+ * Refused for logins that also belong elsewhere, so one business cannot take over
+ * a person's access to another.
+ */
+export async function resetMemberPasswordAction(
+  _prev: ActionResult | undefined,
+  formData: FormData,
+): Promise<ActionResult> {
+  const session = await requireSession();
+  const parsed = memberPasswordSchema.safeParse({
+    memberId: formData.get("memberId"),
+    newPassword: formData.get("newPassword"),
+    confirmPassword: formData.get("confirmPassword"),
+  });
+  if (!parsed.success) {
+    return { ok: false, error: parsed.error.issues[0]?.message ?? "Invalid password." };
+  }
+
+  const target = await prisma.membership.findUnique({
+    where: { id: parsed.data.memberId },
+    include: { user: true },
+  });
+  const actor = target
+    ? await prisma.membership.findUnique({
+        where: {
+          organizationId_userId: {
+            organizationId: target.organizationId,
+            userId: session.user.id,
+          },
+        },
+      })
+    : null;
+  if (!target || !actor || !canManageTeam(actor.role)) {
+    return { ok: false, error: "You cannot reset this password." };
+  }
+  if (target.userId === session.user.id) {
+    return { ok: false, error: "Change your own password in the form above." };
+  }
+  if (
+    target.role === "OWNER" ||
+    (target.role === "ADMIN" && actor.role !== "OWNER") ||
+    isSuperAdmin(target.user.globalRole)
+  ) {
+    return { ok: false, error: "Only the owner can reset an admin, and owners cannot be reset." };
+  }
+
+  const elsewhere = await prisma.membership.count({
+    where: { userId: target.userId, organizationId: { not: target.organizationId } },
+  });
+  if (elsewhere) {
+    return {
+      ok: false,
+      error: "This login is also used by another business, so only that person can change it.",
+    };
+  }
+
+  const updated = await prisma.account.updateMany({
+    where: { userId: target.userId, providerId: "credential" },
+    data: { password: await hashPassword(parsed.data.newPassword) },
+  });
+  if (!updated.count) return { ok: false, error: "This user has no password login." };
+
+  // Sign them out everywhere; the old password may be known to someone else.
+  await prisma.session.deleteMany({ where: { userId: target.userId } });
+  await prisma.auditLog.create({
+    data: {
+      organizationId: target.organizationId,
+      actorId: session.user.id,
+      action: "member.password_reset",
+      entityType: "User",
+      entityId: target.userId,
+    },
+  });
+
+  return { ok: true, message: `New password saved for ${target.user.email}.` };
+}
+
 const bankSchema = z.object({
   name: z.string().min(2).max(120),
   type: z.enum(["BANK", "CREDIT_CARD"]),

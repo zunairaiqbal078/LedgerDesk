@@ -7,6 +7,7 @@ import {
 import {
   CreateTeamMemberForm,
   HireAccountantForm,
+  MemberPasswordReset,
   PasswordForm,
   ProfileForm,
 } from "@/components/settings-forms";
@@ -84,7 +85,7 @@ export default async function SettingsPage() {
             <HireAccountantForm />
           </Card>
 
-          <Card className="overflow-hidden" id="accountants">
+          <Card className="overflow-x-auto" id="accountants">
             <div className="border-b border-slate-100 px-6 py-4">
               <h2 className="text-lg font-semibold">Hired accountants</h2>
               <p className="text-sm text-slate-500">{organization.name}</p>
@@ -126,12 +127,17 @@ export default async function SettingsPage() {
                       </td>
                       <td className="px-4 py-3">
                         {member.userId !== session.user.id ? (
-                          <form action={removeHiredAccountantAction}>
-                            <input type="hidden" name="memberId" value={member.id} />
-                            <Button type="submit" size="sm" variant="danger">
-                              Remove
-                            </Button>
-                          </form>
+                          <div className="flex flex-wrap items-start gap-2">
+                            {canHireAccountant ? (
+                              <MemberPasswordReset memberId={member.id} email={member.user.email} />
+                            ) : null}
+                            <form action={removeHiredAccountantAction}>
+                              <input type="hidden" name="memberId" value={member.id} />
+                              <Button type="submit" size="sm" variant="danger">
+                                Remove
+                              </Button>
+                            </form>
+                          </div>
                         ) : (
                           <span className="text-slate-400">—</span>
                         )}
@@ -166,7 +172,7 @@ export default async function SettingsPage() {
             </Card>
           ) : null}
 
-          <Card className="overflow-hidden" id="team">
+          <Card className="overflow-x-auto" id="team">
             <div className="border-b border-slate-100 px-6 py-4">
               <h2 className="text-lg font-semibold">Firm team members</h2>
               <p className="text-sm text-slate-500">{firmTeam!.firmName}</p>
@@ -205,12 +211,15 @@ export default async function SettingsPage() {
                     {manageFirmTeam ? (
                       <td className="px-4 py-3">
                         {member.role !== "OWNER" && member.userId !== session.user.id ? (
-                          <form action={removeTeamMemberAction}>
-                            <input type="hidden" name="memberId" value={member.id} />
-                            <Button type="submit" size="sm" variant="danger">
-                              Remove
-                            </Button>
-                          </form>
+                          <div className="flex flex-wrap items-start gap-2">
+                            <MemberPasswordReset memberId={member.id} email={member.user.email} />
+                            <form action={removeTeamMemberAction}>
+                              <input type="hidden" name="memberId" value={member.id} />
+                              <Button type="submit" size="sm" variant="danger">
+                                Remove
+                              </Button>
+                            </form>
+                          </div>
                         ) : (
                           <span className="text-slate-400">—</span>
                         )}
