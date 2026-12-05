@@ -1,6 +1,7 @@
 /** Export helpers for converted / saved transaction rows (CSV, Excel, OFX, QBO). */
 
 import { exportAmountNumber, formatExportAmount } from "@/lib/table-export";
+import { signedTaxAmount } from "@/lib/transaction-math";
 
 export type ExportTransactionRow = {
   date: string;
@@ -66,8 +67,9 @@ function exportTableRows(rows: ExportTransactionRow[]) {
     (row.taxCodes ?? []).join(";"),
     (row.provinceTaxCodes ?? []).join(";"),
     taxTreatmentLabel(row.taxMode),
-    exportAmountNumber(row.salesTaxAmount ?? 0),
-    exportAmountNumber(row.provinceTaxAmount ?? 0),
+    // Tax on income (Money In) rows is exported as a negative amount; net stays as calculated.
+    exportAmountNumber(signedTaxAmount(row.salesTaxAmount ?? 0, row.moneyIn)),
+    exportAmountNumber(signedTaxAmount(row.provinceTaxAmount ?? 0, row.moneyIn)),
     exportAmountNumber(row.netAmount ?? 0),
     row.notes ?? "",
   ]);

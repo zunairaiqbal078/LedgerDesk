@@ -4,7 +4,7 @@ import { headers } from "next/headers";
 import { auth } from "@/lib/auth";
 import { isOfxOrQboFileName, parseOfxOrQbo } from "@/lib/ofx-parser";
 import { parseMatrixFromAoa, type ParsedImportRow } from "@/lib/import-parser";
-import { parseStatementText } from "@/lib/statement-text";
+import { isCardStatement, parseStatementText } from "@/lib/statement-text";
 import { parseBankXml } from "@/lib/xml-parser";
 import { getOpenAiApiKey } from "@/lib/openai-client";
 import {
@@ -102,6 +102,15 @@ export async function POST(request: Request) {
         text = textResult.text ?? "";
         if (!pageCount) {
           pageCount = Math.max(1, Number((textResult as { total?: number }).total) || 1);
+        }
+
+        // The table reader treats positive as money in; on a card it is a purchase.
+        if (rows.length && isCardStatement(text)) {
+          const parsed = parseStatementText(text);
+          if (parsed.rows.length === rows.length) {
+            rows = parsed.rows;
+            source = "local-text";
+          }
         }
 
         if (!rows.length) {

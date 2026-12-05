@@ -1,3 +1,5 @@
+import { calculateTransactionAmounts } from "@/lib/transaction-math";
+
 export type GeTx = {
   id: string;
   date: Date;
@@ -11,6 +13,8 @@ export type GeTx = {
   taxMode: "INCLUSIVE" | "EXCLUSIVE" | "KEEP";
   province?: string | null;
   transferMatchId?: string | null;
+  salesTaxAmountOverride?: number | null;
+  provinceTaxAmountOverride?: number | null;
   bankAccountId: string;
   bankName: string;
   bankType: "BANK" | "CREDIT_CARD";
@@ -43,14 +47,33 @@ function periodKey(date: Date, mode: "MONTHLY" | "QUARTERLY" | "YEARLY") {
   return `${y}-${String(m).padStart(2, "0")}`;
 }
 
+type TaxAccount = { number: string | null; name: string };
+
+/** Choose the tax accounts in a company's chart by name (numbers differ between charts). */
+export function pickTaxAccounts(accounts: TaxAccount[]) {
+  const first = (...patterns: RegExp[]) => {
+    for (const pattern of patterns) {
+      const found = accounts.find((a) => pattern.test(a.name));
+      if (found) return found;
+    }
+    return null;
+  };
+  return {
+    inputTax: first(/input tax credit|\bITCs?\b|GST paid/i, /(GST|HST).*(recoverable|receivable)/i),
+    outputTax: first(/(GST|HST).*(payable|collected)/i),
+    outputPst: first(/(PST|QST|RST).*(payable|collected)/i),
+    recoverableQst: first(/(PST|QST|RST).*(recoverable|receivable)/i),
+  };
+}
+
 export type GePeriodType = "MONTHLY" | "QUARTERLY" | "YEARLY" | "CUSTOM";
 
 /**
- * Generates simplified double-entry journals:
- * - Expense money-out: Dr Expense / Cr Bank
- * - Income money-in: Dr Bank / Cr Income
+ * Generates simplified double-entry journals, with the same tax amounts as the Transactions page:
+ * - Expense money-out: Dr Expense, Dr GST ITC / Cr Bank
+ * - Income money-in: Dr Bank / Cr Income, Cr GST payable, Cr PST payable
+ * - PST/RST on purchases is not recoverable and stays in the expense; QST is recoverable
  * - Transfers skipped
- * Tax split is approximate using Inclusive/Exclusive rates sum on GST-like codes when provided via taxRateTotal.
  */
 export function generateAutomaticEntries(
   transactions: GeTx[],
@@ -61,16 +84,28 @@ export function generateAutomaticEntries(
     customEnd?: Date | null;
     inputTaxAccount?: { number: string | null; name: string } | null;
     outputTaxAccount?: { number: string | null; name: string } | null;
+    outputPstAccount?: TaxAccount | null;
+    recoverableQstAccount?: TaxAccount | null;
   },
 ): GeneratedEntry[] {
   const inputTax = options.inputTaxAccount ?? {
-    number: "2150",
-    name: "GST/HST Recoverable (ITC)",
+    number: "1510",
+    name: "GST/HST Input Tax Credits",
   };
   const outputTax = options.outputTaxAccount ?? {
-    number: "2100",
+    number: "2200",
     name: "GST/HST Payable",
   };
+  const outputPst = options.outputPstAccount ?? { number: "2220", name: "PST/QST/RST Payable" };
+  const recoverableQst = options.recoverableQstAccount ?? {
+    number: "1520",
+    name: "PST/QST/RST Recoverable",
+  };
+  const catalog = [...options.taxRateByCode].map(([code, rate]) => ({
+    code,
+    rate,
+    kind: "OTHER" as const,
+  }));
 
   const groups = new Map<string, GeTx[]>();
 
@@ -116,27 +151,34 @@ export function generateAutomaticEntries(
       incomeNet: number;
       taxOnExpenses: number;
       taxOnIncome: number;
+      pstOnIncome: number;
+      qstOnExpenses: number;
       lastDate: Date;
     };
     const agg = new Map<string, Agg>();
 
     for (const tx of rows) {
-      const rate = tx.taxCodes.reduce(
-        (sum, code) => sum + (options.taxRateByCode.get(code) ?? 0),
-        0,
+      const calc = calculateTransactionAmounts(
+        {
+          moneyIn: tx.moneyIn,
+          moneyOut: tx.moneyOut,
+          taxCodes: tx.taxCodes,
+          provinceTaxCodes: tx.provinceTaxCodes,
+          taxMode: tx.taxMode === "EXCLUSIVE" ? "EXCLUSIVE" : "INCLUSIVE",
+          salesTaxAmountOverride: tx.salesTaxAmountOverride,
+          provinceTaxAmountOverride: tx.provinceTaxAmountOverride,
+        },
+        catalog,
       );
-      const gross = tx.moneyOut > 0 ? tx.moneyOut : tx.moneyIn;
-      let net = gross;
-      let tax = 0;
-      if (rate > 0) {
-        if (tx.taxMode === "EXCLUSIVE") {
-          tax = (gross * rate) / 100;
-          net = gross;
-        } else {
-          tax = gross - gross / (1 + rate / 100);
-          net = gross - tax;
-        }
-      }
+      const isExpense = tx.moneyOut > 0;
+      const gst = calc.salesTaxAmount;
+      const pst = calc.provinceTaxAmount;
+      const qst = tx.provinceTaxCodes.some((c) => /^QST/i.test(c)) ? pst : 0;
+      // What actually moved through the bank; net is derived from it so entries always balance.
+      const total = round2(
+        (isExpense ? tx.moneyOut : tx.moneyIn) + (tx.taxMode === "EXCLUSIVE" ? gst + pst : 0),
+      );
+      const net = round2(total - gst - (isExpense ? qst : pst));
 
       const key = `${tx.accountName}::${tx.bankAccountId}`;
       const current = agg.get(key) ?? {
@@ -148,15 +190,19 @@ export function generateAutomaticEntries(
         incomeNet: 0,
         taxOnExpenses: 0,
         taxOnIncome: 0,
+        pstOnIncome: 0,
+        qstOnExpenses: 0,
         lastDate: tx.date,
       };
 
-      if (tx.moneyOut > 0) {
+      if (isExpense) {
         current.expenseNet += net;
-        current.taxOnExpenses += tax;
+        current.taxOnExpenses += gst;
+        current.qstOnExpenses += qst;
       } else {
         current.incomeNet += net;
-        current.taxOnIncome += tax;
+        current.taxOnIncome += gst;
+        current.pstOnIncome += pst;
       }
       if (tx.date > current.lastDate) current.lastDate = tx.date;
       agg.set(key, current);
@@ -181,12 +227,21 @@ export function generateAutomaticEntries(
             credit: 0,
           });
         }
+        if (row.qstOnExpenses > 0) {
+          lines.push({
+            accountNumber: recoverableQst.number,
+            accountName: recoverableQst.name,
+            memo: `QST recoverable ${label}`,
+            debit: round2(row.qstOnExpenses),
+            credit: 0,
+          });
+        }
         lines.push({
           accountNumber: null,
           accountName: row.bankName,
           memo: `Payment from ${row.bankName}`,
           debit: 0,
-          credit: round2(row.expenseNet + row.taxOnExpenses),
+          credit: round2(row.expenseNet + row.taxOnExpenses + row.qstOnExpenses),
         });
       }
       if (row.incomeNet > 0) {
@@ -194,7 +249,7 @@ export function generateAutomaticEntries(
           accountNumber: null,
           accountName: row.bankName,
           memo: `Deposit to ${row.bankName}`,
-          debit: round2(row.incomeNet + row.taxOnIncome),
+          debit: round2(row.incomeNet + row.taxOnIncome + row.pstOnIncome),
           credit: 0,
         });
         lines.push({
@@ -211,6 +266,15 @@ export function generateAutomaticEntries(
             memo: `GST collected ${label}`,
             debit: 0,
             credit: round2(row.taxOnIncome),
+          });
+        }
+        if (row.pstOnIncome > 0) {
+          lines.push({
+            accountNumber: outputPst.number,
+            accountName: outputPst.name,
+            memo: `PST collected ${label}`,
+            debit: 0,
+            credit: round2(row.pstOnIncome),
           });
         }
       }

@@ -12,6 +12,8 @@ export type TaxBrowserLine = {
   tax: number;
 };
 
+const money = (n: number) => `${n < 0 ? "-" : ""}$${Math.abs(n).toFixed(2)}`;
+
 export function TaxTransactionBrowser({
   kind,
   lines,
@@ -24,12 +26,11 @@ export function TaxTransactionBrowser({
   emptyMessage: string;
 }) {
   const taxLabel = kind === "gst" ? "GST" : "PST";
-  let net = 0;
-  let tax = 0;
-  for (const line of lines) {
-    net += line.net;
-    tax += line.tax;
-  }
+  // Totals per role: adding sales tax and tax paid together would be meaningless.
+  const total = (role: string) =>
+    lines.filter((l) => l.role === role).reduce((sum, l) => sum + l.tax, 0);
+  const paidRole = kind === "gst" ? "itc" : "paid";
+  const paidLabel = kind === "gst" ? "ITCs" : "PST paid";
 
   return (
     <div className="space-y-3">
@@ -37,7 +38,7 @@ export function TaxTransactionBrowser({
         Showing <strong>{lines.length}</strong> {taxLabel} line
         {lines.length === 1 ? "" : "s"}
         {" · "}
-        Net ${net.toFixed(2)} · {taxLabel} ${tax.toFixed(2)}
+        {taxLabel} on sales {money(total("sale"))} · {paidLabel} {money(total(paidRole))}
       </p>
 
       <DualScrollArea className="table-wrap">
@@ -59,8 +60,8 @@ export function TaxTransactionBrowser({
                 <td>
                   <Badge>{line.role}</Badge>
                 </td>
-                <td className="num">${line.net.toFixed(2)}</td>
-                <td className="num">${line.tax.toFixed(2)}</td>
+                <td className="num">{money(line.net)}</td>
+                <td className="num">{money(line.tax)}</td>
               </tr>
             ))}
             {!lines.length ? (

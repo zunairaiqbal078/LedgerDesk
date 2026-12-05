@@ -15,6 +15,8 @@ type SnapshotTx = {
   taxMode?: string;
   transferMatchId?: string | null;
   province?: string | null;
+  salesTaxAmountOverride?: number | null;
+  provinceTaxAmountOverride?: number | null;
 };
 
 export function parseGeCustomDateStart(isoDate: string): Date | null {
@@ -89,6 +91,8 @@ function snapshotRowToGeTx(
           : "INCLUSIVE",
     transferMatchId: row.transferMatchId ?? null,
     province: row.province ?? null,
+    salesTaxAmountOverride: row.salesTaxAmountOverride ?? null,
+    provinceTaxAmountOverride: row.provinceTaxAmountOverride ?? null,
     bankAccountId,
     bankName: bank.name,
     bankType: bank.type,
@@ -100,11 +104,10 @@ type GeTxWithFp = GeTx & { fingerprint?: string };
 
 /**
  * General Entries source transactions:
- * 1) All saved folder snapshots (every SavedConversion in the org) — always, even if
- *    nothing is loaded in the Transactions workspace.
- * 2) Live DB rows only when they are not already covered by a saved snapshot
- *    (unsaved imports / manual rows). Loading a saved folder into Transactions does
- *    not add a second copy.
+ * 1) Every live row in Transactions. It holds the latest edits, so it wins over any
+ *    saved copy, and identical rows (same day, amount, text) are all kept.
+ * 2) Saved folder rows that are not already covered: matched by id, else by
+ *    fingerprint count, so the same row saved in several folders counts once.
  */
 export async function loadTransactionsForGeneralEntries(
   prisma: PrismaClient,
@@ -119,6 +122,7 @@ export async function loadTransactionsForGeneralEntries(
     prisma.savedConversion.findMany({
       where: { folder: { organizationId } },
       select: { id: true, snapshot: true },
+      orderBy: { updatedAt: "desc" },
     }),
     prisma.bankAccount.findMany({
       where: { organizationId },
@@ -127,25 +131,9 @@ export async function loadTransactionsForGeneralEntries(
   ]);
 
   const bankById = new Map(banks.map((b) => [b.id, b]));
-  const seenFingerprints = new Set<string>();
-  const out: GeTxWithFp[] = [];
-
-  for (const saved of savedConversions) {
-    const snapshot = saved.snapshot as {
-      bankAccountId?: string | null;
-      transactions?: SnapshotTx[];
-    };
-    const defaultBankId = snapshot.bankAccountId ?? null;
-
-    for (const row of snapshot.transactions ?? []) {
-      const ge = snapshotRowToGeTx(row, saved.id, defaultBankId, bankById);
-      if (!ge?.fingerprint) continue;
-      if (seenFingerprints.has(ge.fingerprint)) continue;
-      seenFingerprints.add(ge.fingerprint);
-      const { fingerprint: _fp, ...rest } = ge;
-      out.push(rest);
-    }
-  }
+  const out: GeTx[] = [];
+  const seenIds = new Set<string>();
+  const counted = new Map<string, number>();
 
   for (const tx of live) {
     const fp = transactionFingerprint({
@@ -155,8 +143,8 @@ export async function loadTransactionsForGeneralEntries(
       moneyOut: Number(tx.moneyOut),
       description: tx.description,
     });
-    if (seenFingerprints.has(fp)) continue;
-    seenFingerprints.add(fp);
+    seenIds.add(tx.id);
+    counted.set(fp, (counted.get(fp) ?? 0) + 1);
     out.push({
       id: tx.id,
       date: tx.date,
@@ -170,10 +158,37 @@ export async function loadTransactionsForGeneralEntries(
       taxMode: tx.taxMode,
       transferMatchId: tx.transferMatchId,
       province: tx.province,
+      salesTaxAmountOverride:
+        tx.salesTaxAmountOverride != null ? Number(tx.salesTaxAmountOverride) : null,
+      provinceTaxAmountOverride:
+        tx.provinceTaxAmountOverride != null ? Number(tx.provinceTaxAmountOverride) : null,
       bankAccountId: tx.bankAccountId,
       bankName: tx.bankAccount.name,
       bankType: tx.bankAccount.type,
     });
+  }
+
+  for (const saved of savedConversions) {
+    const snapshot = saved.snapshot as {
+      bankAccountId?: string | null;
+      transactions?: SnapshotTx[];
+    };
+    const defaultBankId = snapshot.bankAccountId ?? null;
+    const inThisSave = new Map<string, number>();
+
+    for (const row of snapshot.transactions ?? []) {
+      const ge = snapshotRowToGeTx(row, saved.id, defaultBankId, bankById);
+      if (!ge?.fingerprint) continue;
+      const { fingerprint, ...rest } = ge;
+      const n = (inThisSave.get(fingerprint) ?? 0) + 1;
+      inThisSave.set(fingerprint, n);
+      if (row.id && seenIds.has(row.id)) continue;
+      if (n <= (counted.get(fingerprint) ?? 0)) continue;
+      counted.set(fingerprint, n);
+      if (row.id) seenIds.add(row.id);
+      // Rows without an id need a unique one each (React keys, report lines).
+      out.push(row.id ? rest : { ...rest, id: `${rest.id}:${n}` });
+    }
   }
 
   out.sort((a, b) => a.date.getTime() - b.date.getTime());

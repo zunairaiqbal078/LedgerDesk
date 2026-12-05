@@ -65,6 +65,9 @@ export async function loadTransactionsForTaxReports(
       taxMode: tx.taxMode,
       transferMatchId: tx.transferMatchId,
       province: tx.province ?? null,
+      bankType: tx.bankType,
+      salesTaxAmountOverride: tx.salesTaxAmountOverride ?? null,
+      provinceTaxAmountOverride: tx.provinceTaxAmountOverride ?? null,
     };
   });
 

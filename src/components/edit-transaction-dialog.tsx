@@ -3,7 +3,7 @@
 import { useActionState, useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
 import { updateTransactionCategoryAction, type ActionResult } from "@/app/actions/saves";
-import { calculateTransactionAmounts } from "@/lib/transaction-math";
+import { calculateTransactionAmounts, formatSignedTaxMoney } from "@/lib/transaction-math";
 import {
   filterProvinceTaxPickerOptions,
   filterSalesTaxPickerOptions,
@@ -176,11 +176,15 @@ export function EditTransactionDialog({
             </div>
             <div>
               <p className="text-xs text-slate-500">Sales Tax</p>
-              <p className="font-semibold">${preview.salesTaxAmount.toFixed(2)}</p>
+              <p className="font-semibold">
+                {formatSignedTaxMoney(preview.salesTaxAmount, tx.moneyIn)}
+              </p>
             </div>
             <div>
               <p className="text-xs text-slate-500">Province Tax</p>
-              <p className="font-semibold">${preview.provinceTaxAmount.toFixed(2)}</p>
+              <p className="font-semibold">
+                {formatSignedTaxMoney(preview.provinceTaxAmount, tx.moneyIn)}
+              </p>
             </div>
             <div>
               <p className="text-xs text-slate-500">Net</p>

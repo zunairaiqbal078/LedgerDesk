@@ -130,6 +130,10 @@ async function buildConversionSnapshot(
       taxCodes: tx.taxCodes,
       provinceTaxCodes: tx.provinceTaxCodes,
       taxMode: tx.taxMode,
+      salesTaxAmountOverride:
+        tx.salesTaxAmountOverride != null ? Number(tx.salesTaxAmountOverride) : null,
+      provinceTaxAmountOverride:
+        tx.provinceTaxAmountOverride != null ? Number(tx.provinceTaxAmountOverride) : null,
       notes: tx.notes,
       externalTransactionId: tx.externalTransactionId,
       transferMatchId: tx.transferMatchId,
@@ -351,6 +355,9 @@ async function loadSavedConversionIntoWorkspace(
       taxMode?: "INCLUSIVE" | "EXCLUSIVE" | "KEEP";
       notes?: string | null;
       externalTransactionId?: string | null;
+      transferMatchId?: string | null;
+      salesTaxAmountOverride?: number | null;
+      provinceTaxAmountOverride?: number | null;
     }>;
     bankAccountId?: string | null;
   };
@@ -398,6 +405,9 @@ async function loadSavedConversionIntoWorkspace(
       taxCodes: row.taxCodes ?? [],
       provinceTaxCodes: row.provinceTaxCodes ?? [],
       taxMode: row.taxMode === "EXCLUSIVE" ? "EXCLUSIVE" : "INCLUSIVE",
+      salesTaxAmountOverride: row.salesTaxAmountOverride ?? null,
+      provinceTaxAmountOverride: row.provinceTaxAmountOverride ?? null,
+      transferMatchId: row.transferMatchId ?? null,
       notes: row.notes ?? null,
       externalTransactionId: null,
     })),

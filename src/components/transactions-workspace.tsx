@@ -60,6 +60,7 @@ import {
 import { isOfxOrQboFileName, parseOfxOrQbo } from "@/lib/ofx-parser";
 import {
   calculateTransactionAmounts,
+  signedTaxAmount,
   summarizeTransactions,
   transactionToCalcInput,
 } from "@/lib/transaction-math";
@@ -365,12 +366,16 @@ export function TransactionsWorkspace({
           case "net": {
             const calcA = calculateTransactionAmounts(transactionToCalcInput(a), taxCatalog);
             const calcB = calculateTransactionAmounts(transactionToCalcInput(b), taxCatalog);
-            const pick = (calc: ReturnType<typeof calculateTransactionAmounts>) => {
-              if (sortBy === "salesTax") return calc.salesTaxAmount;
-              if (sortBy === "pstTax") return calc.provinceTaxAmount;
+            // Sort on the signed value shown on screen (tax on income rows is negative).
+            const pick = (
+              calc: ReturnType<typeof calculateTransactionAmounts>,
+              moneyIn: number,
+            ) => {
+              if (sortBy === "salesTax") return signedTaxAmount(calc.salesTaxAmount, moneyIn);
+              if (sortBy === "pstTax") return signedTaxAmount(calc.provinceTaxAmount, moneyIn);
               return calc.netAmount;
             };
-            return (pick(calcA) - pick(calcB)) * dir;
+            return (pick(calcA, a.moneyIn) - pick(calcB, b.moneyIn)) * dir;
           }
           case "statementType":
             return statementTypeLabel(a).localeCompare(statementTypeLabel(b)) * dir;
@@ -454,7 +459,8 @@ export function TransactionsWorkspace({
       setImportBankId(activeOk && activeBankId ? activeBankId : typedBanks[0]!.id);
       setImportBankMode("existing");
     } else {
-      setImportBankMode(banks.length ? "existing" : "new");
+      // No account of this type yet: create one rather than posting card rows to a bank.
+      setImportBankMode("new");
     }
     if (bankHint?.institutionName) {
       void import("@/lib/bank-hint-match").then(({ resolveBankFromHint }) => {
@@ -1120,12 +1126,14 @@ export function TransactionsWorkspace({
     });
   }
 
+  const signedMoney = (n: number) => `${n < 0 ? "-" : ""}$${Math.abs(n).toFixed(2)}`;
+
   const summaryCards = [
     ["Transactions", String(summary.count), ""],
     ["Money In", `$${summary.moneyIn.toFixed(2)}`, "money-in"],
     ["Money Out", `$${summary.moneyOut.toFixed(2)}`, "money-out"],
-    ["Sales Tax Amount", `$${summary.salesTaxAmount.toFixed(2)}`, ""],
-    ["PST Amount", `$${summary.provinceTaxAmount.toFixed(2)}`, ""],
+    ["Sales Tax Amount", signedMoney(summary.salesTaxAmount), ""],
+    ["PST Amount", signedMoney(summary.provinceTaxAmount), ""],
     ["Net Amount", `$${summary.netAmount.toFixed(2)}`, ""],
   ] as const;
 

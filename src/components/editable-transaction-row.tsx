@@ -7,7 +7,11 @@ import {
   type TransactionRowPatch,
 } from "@/app/actions/saves";
 import { CANADIAN_PROVINCES, normalizeProvince } from "@/lib/canada-provinces";
-import { calculateTransactionAmounts } from "@/lib/transaction-math";
+import {
+  calculateTransactionAmounts,
+  formatSignedTaxMoney,
+  signedTaxAmount,
+} from "@/lib/transaction-math";
 import type { TaxCodeInfo } from "@/lib/tax-reports";
 
 type Bank = {
@@ -38,12 +42,21 @@ type TxRow = {
   bankType?: "BANK" | "CREDIT_CARD";
 };
 
+/**
+ * Tax amount inputs show income-row tax as negative (display only). Always store the magnitude
+ * so overrides and calculations stay positive in the database.
+ */
 function parseTaxField(raw: string): number | null {
   const t = raw.trim();
   if (!t) return null;
   const n = Number(t);
-  if (!Number.isFinite(n) || n < 0) return null;
-  return Math.round(n * 100) / 100;
+  if (!Number.isFinite(n)) return null;
+  return Math.round(Math.abs(n) * 100) / 100;
+}
+
+/** Text for the tax amount input: "-12.34" on income rows, "12.34" otherwise. */
+function taxInputText(amount: number, moneyIn: number): string {
+  return signedTaxAmount(amount, moneyIn).toFixed(2);
 }
 
 function resolveTaxOverride(input: string, autoAmount: number): number | null {
@@ -184,17 +197,24 @@ function EditableTransactionRowInner({
 
   useEffect(() => {
     setSalesTaxAmount(
-      tx.salesTaxAmountOverride != null
-        ? tx.salesTaxAmountOverride.toFixed(2)
-        : calcAuto.salesTaxCalculated.toFixed(2),
+      taxInputText(
+        tx.salesTaxAmountOverride != null
+          ? tx.salesTaxAmountOverride
+          : calcAuto.salesTaxCalculated,
+        tx.moneyIn,
+      ),
     );
     setProvinceTaxAmount(
-      tx.provinceTaxAmountOverride != null
-        ? tx.provinceTaxAmountOverride.toFixed(2)
-        : calcAuto.provinceTaxCalculated.toFixed(2),
+      taxInputText(
+        tx.provinceTaxAmountOverride != null
+          ? tx.provinceTaxAmountOverride
+          : calcAuto.provinceTaxCalculated,
+        tx.moneyIn,
+      ),
     );
   }, [
     tx.id,
+    tx.moneyIn,
     tx.salesTaxAmountOverride,
     tx.provinceTaxAmountOverride,
     calcAuto.salesTaxCalculated,
@@ -610,7 +630,6 @@ function EditableTransactionRowInner({
           <input
             type="number"
             step="0.01"
-            min="0"
             value={salesTaxAmount}
             onChange={(e) => setSalesTaxAmount(e.target.value)}
             onBlur={() => void persist()}
@@ -621,7 +640,7 @@ function EditableTransactionRowInner({
             }
           />
         ) : (
-          `$${calc.salesTaxAmount.toFixed(2)}`
+          formatSignedTaxMoney(calc.salesTaxAmount, calcBase.moneyIn)
         )}
       </td>
       <td className="num col-amt" data-pstamt={tx.id}>
@@ -629,7 +648,6 @@ function EditableTransactionRowInner({
           <input
             type="number"
             step="0.01"
-            min="0"
             value={provinceTaxAmount}
             onChange={(e) => setProvinceTaxAmount(e.target.value)}
             onBlur={() => void persist()}
@@ -640,7 +658,7 @@ function EditableTransactionRowInner({
             }
           />
         ) : (
-          `$${calc.provinceTaxAmount.toFixed(2)}`
+          formatSignedTaxMoney(calc.provinceTaxAmount, calcBase.moneyIn)
         )}
       </td>
       <td className="num col-amt" data-netamt={tx.id}>

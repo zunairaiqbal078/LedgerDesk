@@ -76,7 +76,9 @@ export function calculateTransactionAmounts(
   const effectiveProvince =
     provinceOverride != null ? round2(Math.max(0, provinceOverride)) : provinceTaxAmount;
   const effectiveTax = round2(effectiveSales + effectiveProvince);
-  const effectiveNet = hasOverride ? round2(gross - effectiveTax) : netAmount;
+  // Exclusive mode: tax sits on top of the amount, so a manual tax never changes net.
+  const effectiveNet =
+    hasOverride && mode === "INCLUSIVE" ? round2(gross - effectiveTax) : netAmount;
 
   return {
     gross: round2(gross),
@@ -97,6 +99,22 @@ export function calculateTransactionAmounts(
   };
 }
 
+/**
+ * Display / export only: sales tax (GST/HST) and PST on income (Money In) rows is shown as a
+ * negative amount. Expense rows keep a positive amount. The stored/calculated values are unchanged.
+ */
+export function signedTaxAmount(amount: number, moneyIn: number): number {
+  const value = round2(Number(amount) || 0);
+  if (value > 0 && (Number(moneyIn) || 0) > 0) return -value;
+  return value;
+}
+
+/** On-screen money text such as "$12.34" or "-$12.34". */
+export function formatSignedTaxMoney(amount: number, moneyIn: number): string {
+  const signed = signedTaxAmount(amount, moneyIn);
+  return `${signed < 0 ? "-" : ""}$${Math.abs(signed).toFixed(2)}`;
+}
+
 export function summarizeTransactions(
   rows: TxCalcInput[],
   catalog: TaxCodeInfo[],
@@ -112,9 +130,10 @@ export function summarizeTransactions(
     const calc = calculateTransactionAmounts(row, catalog);
     moneyIn += calc.moneyIn;
     moneyOut += calc.moneyOut;
-    salesTaxAmount += calc.salesTaxAmount;
-    provinceTaxAmount += calc.provinceTaxAmount;
-    taxAmount += calc.taxAmount;
+    // Same signs as the rows: tax on income is negative, tax on expenses positive.
+    salesTaxAmount += signedTaxAmount(calc.salesTaxAmount, calc.moneyIn);
+    provinceTaxAmount += signedTaxAmount(calc.provinceTaxAmount, calc.moneyIn);
+    taxAmount += signedTaxAmount(calc.taxAmount, calc.moneyIn);
     netAmount += calc.netAmount;
   }
 

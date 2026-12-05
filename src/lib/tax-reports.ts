@@ -18,6 +18,10 @@ export type TxForTax = {
   taxMode: "INCLUSIVE" | "EXCLUSIVE" | "KEEP";
   transferMatchId?: string | null;
   province?: string | null;
+  bankType?: "BANK" | "CREDIT_CARD";
+  /** Manual amounts typed on the Transactions page; they replace the rate-based tax. */
+  salesTaxAmountOverride?: number | null;
+  provinceTaxAmountOverride?: number | null;
 };
 
 function allTaxCodesForTx(tx: TxForTax) {
@@ -42,14 +46,6 @@ export function normalizeTaxCodeAssignment(
     else sales.push(trimmed);
   }
   return { taxCodes: sales, provinceTaxCodes: pst };
-}
-
-function federalRate(codes: TaxCodeInfo[]) {
-  return codes.filter((c) => c.kind === "GST_HST").reduce((sum, c) => sum + Number(c.rate), 0);
-}
-
-function pstRate(codes: TaxCodeInfo[]) {
-  return codes.filter((c) => c.kind === "PST").reduce((sum, c) => sum + Number(c.rate), 0);
 }
 
 export type Period = {
@@ -189,12 +185,41 @@ function round2(n: number) {
   return Math.round(n * 100) / 100;
 }
 
+/** taxAmountFor plus any manual GST / PST amounts, so reports match the Transactions page. */
+function reportTaxFor(tx: TxForTax, codes: TaxCodeInfo[], kind: "GST_HST" | "PST") {
+  const gst = taxAmountFor(tx.moneyIn, tx.moneyOut, codes, tx.taxMode, "GST_HST");
+  const pst = taxAmountFor(tx.moneyIn, tx.moneyOut, codes, tx.taxMode, "PST");
+  const own = kind === "GST_HST" ? gst : pst;
+  const salesOverride = tx.salesTaxAmountOverride;
+  const provinceOverride = tx.provinceTaxAmountOverride;
+  const override = kind === "GST_HST" ? salesOverride : provinceOverride;
+  const tax = override ?? own.tax;
+  const taxable =
+    codes.some((c) => c.kind === kind && Number(c.rate) > 0) || Number(override ?? 0) > 0;
+
+  if ((salesOverride == null && provinceOverride == null) || !taxable) {
+    // A code of the other kind alone does not change this report's net.
+    return { tax, netIn: own.netIn, netOut: own.netOut, taxable };
+  }
+  const gross = tx.moneyIn > 0 ? tx.moneyIn : tx.moneyOut;
+  const net =
+    tx.taxMode === "EXCLUSIVE"
+      ? gross
+      : round2(gross - (salesOverride ?? gst.tax) - (provinceOverride ?? pst.tax));
+  return {
+    tax,
+    netIn: tx.moneyIn > 0 ? net : 0,
+    netOut: tx.moneyIn > 0 ? 0 : net,
+    taxable,
+  };
+}
+
 function isSettlement(description: string, kind: "GST" | "PST") {
   const d = description.toUpperCase();
   if (kind === "GST") {
-    return /CRA|GST\s*PAY|GST\s*REM|HST\s*PAY|HST\s*REM|RECEIVER GENERAL/.test(d);
+    return /\bCRA\b|\bGST\s*PAY|\bGST\s*REM|\bHST\s*PAY|\bHST\s*REM|RECEIVER GENERAL/.test(d);
   }
-  return /PST\s*PAY|QST\s*PAY|RST\s*PAY|MINISTER OF FINANCE/.test(d);
+  return /\bPST\s*PAY|\bQST\s*PAY|\bRST\s*PAY|MINISTER OF FINANCE/.test(d);
 }
 
 export type GstLine = {
@@ -282,20 +307,14 @@ export function calculateGstSummariesForPeriods(
       const selected = allTaxCodesForTx(tx)
         .map((c) => codeMap.get(c))
         .filter(Boolean) as TaxCodeInfo[];
-      const fedSelected = selected.filter((c) => c.kind === "GST_HST");
-      const hasGst = federalRate(fedSelected) > 0;
       const accountType = tx.accountType ?? null;
-      const { tax, netIn, netOut } = taxAmountFor(
-        tx.moneyIn,
-        tx.moneyOut,
-        selected,
-        tx.taxMode,
-        "GST_HST",
-      );
+      // Uncategorized money into a credit card is a payment or refund, never a sale.
+      const onCard = tx.bankType === "CREDIT_CARD";
+      const { tax, netIn, netOut, taxable: hasGst } = reportTaxFor(tx, selected, "GST_HST");
       const inAmt = tx.moneyIn;
       const outAmt = tx.moneyOut;
 
-      if (accountType === "INCOME" || (!accountType && inAmt > 0 && !outAmt)) {
+      if (accountType === "INCOME" || (!accountType && inAmt > 0 && !outAmt && !onCard)) {
         const sign = inAmt > 0 ? 1 : outAmt > 0 ? -1 : 1;
         net = (netIn || inAmt || netOut || outAmt) * sign;
         taxAmt = tax * sign;
@@ -460,42 +479,39 @@ export function calculatePstSummariesForPeriods(
       const selected = allTaxCodesForTx(tx)
         .map((c) => codeMap.get(c))
         .filter(Boolean) as TaxCodeInfo[];
-      const pstSelected = selected.filter((c) => c.kind === "PST");
-      const hasPst = pstRate(pstSelected) > 0;
+      const accountType = tx.accountType ?? null;
+      // Uncategorized money into a credit card is a payment or refund, never a sale.
+      const onCard = tx.bankType === "CREDIT_CARD";
+      const { tax, netIn, netOut, taxable: hasPst } = reportTaxFor(tx, selected, "PST");
       if (clientProvince && tx.province && tx.province !== clientProvince && hasPst) {
         role = "excluded";
       } else {
-        const accountType = tx.accountType ?? null;
-        const { tax, netIn, netOut } = taxAmountFor(
-          tx.moneyIn,
-          tx.moneyOut,
-          selected,
-          tx.taxMode,
-          "PST",
-        );
+        const inAmt = tx.moneyIn;
+        const outAmt = tx.moneyOut;
 
-        if (accountType === "INCOME" || (!accountType && tx.moneyIn > 0)) {
+        if (accountType === "INCOME" || (!accountType && inAmt > 0 && !outAmt && !onCard)) {
+          // Money out on an income account is a refund: it reduces sales and tax.
+          const sign = inAmt > 0 ? 1 : outAmt > 0 ? -1 : 1;
+          net = (netIn || inAmt || netOut || outAmt) * sign;
           if (hasPst) {
             role = "sale";
-            net = netIn || tx.moneyIn;
-            taxAmt = tax;
+            taxAmt = tax * sign;
             deltaTaxable = net;
-            deltaCollected = tax;
+            deltaCollected = taxAmt;
           } else {
             role = "review";
-            net = tx.moneyIn;
-            taxAmt = 0;
-            deltaNonTax = tx.moneyIn;
+            deltaNonTax = net;
           }
-        } else if (hasPst && tx.moneyOut > 0) {
+        } else if (hasPst && (outAmt > 0 || accountType === "EXPENSE")) {
+          // Money in on an expense account is a vendor refund: it reduces PST paid.
+          const sign = outAmt > 0 ? 1 : inAmt > 0 ? -1 : 0;
           role = "paid";
-          net = netOut || tx.moneyOut;
-          taxAmt = tax;
-          deltaPaid = tax;
+          net = (sign < 0 ? netIn || inAmt : netOut || outAmt) * (sign || 1);
+          taxAmt = tax * sign;
+          deltaPaid = taxAmt;
         } else {
           role = "review";
-          net = tx.moneyIn || tx.moneyOut;
-          taxAmt = 0;
+          net = inAmt || outAmt;
         }
       }
     }

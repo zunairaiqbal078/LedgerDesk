@@ -428,7 +428,7 @@ async function main() {
   const salesEntry = entries.find((e) => e.memo.includes("Sales Revenue"));
   failed += assert("Sales Revenue GE exists", Boolean(salesEntry)) ? 0 : 1;
   if (salesEntry) {
-    const gstLine = salesEntry.lines.find((l) => l.accountNumber === "2100");
+    const gstLine = salesEntry.lines.find((l) => l.accountNumber === "2200");
     failed += assert("GST payable line on sales GE", Boolean(gstLine)) ? 0 : 1;
   }
 
@@ -1145,7 +1145,7 @@ async function main() {
     failed += assertEq("expense GE bank credit = gross", credit, 105) ? 0 : 1;
     failed += assert(
       "ITC line present",
-      e.lines.some((l) => l.accountNumber === "2150" && l.debit === 5),
+      e.lines.some((l) => l.accountNumber === "1510" && l.debit === 5),
     )
       ? 0
       : 1;
@@ -1373,7 +1373,7 @@ async function main() {
     failed += assertEq("summary moneyOut flips to prior in", sumAfter.moneyOut, sumBefore.moneyIn)
       ? 0
       : 1;
-    failed += assertEq("summary tax unchanged by full swap", sumAfter.taxAmount, sumBefore.taxAmount)
+    failed += assertEq("summary tax sign flips on full swap", sumAfter.taxAmount, -sumBefore.taxAmount)
       ? 0
       : 1;
 
@@ -1557,8 +1557,8 @@ async function main() {
       gstPeriod,
       "BC",
     );
-    // moneyIn + hasPst without INCOME → falls to review (not paid) when not moneyOut
-    failed += assertEq("PST wrong-side paid stays 0", pstExpW.pstPaid, 0) ? 0 : 1;
+    // moneyIn on an expense account is a vendor refund → reduces PST paid (same as GST ITC)
+    failed += assertEq("PST wrong-side reduces paid", pstExpW.pstPaid, -7) ? 0 : 1;
     failed += assertEq("PST swap restores paid", pstExpF.pstPaid, 7) ? 0 : 1;
     failed += assertEq(
       "PST payable = collected − paid after swap",

@@ -3,7 +3,8 @@
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { prisma } from "@/lib/db";
-import { generateAutomaticEntries } from "@/lib/general-entries";
+import { generateAutomaticEntries, pickTaxAccounts } from "@/lib/general-entries";
+import { normalizeTaxCodeAssignment } from "@/lib/tax-reports";
 import {
   loadTransactionsForGeneralEntries,
   parseGeCustomDateEnd,
@@ -379,19 +380,32 @@ export async function generateGeneralEntriesAction(
     },
   });
 
-  const [geTransactions, taxCodes] = await Promise.all([
+  const [geTransactions, taxCodes, chart] = await Promise.all([
     loadTransactionsForGeneralEntries(prisma, organization.id),
     prisma.taxCode.findMany({ where: { organizationId: organization.id } }),
+    prisma.chartAccount.findMany({
+      where: { organizationId: organization.id },
+      select: { number: true, name: true },
+      orderBy: { number: "asc" },
+    }),
   ]);
+  const taxAccounts = pickTaxAccounts(chart);
 
   const rateMap = new Map(taxCodes.map((t) => [t.code, Number(t.rate)]));
-  const generated = generateAutomaticEntries(geTransactions, {
+  // Older rows can hold PST codes among the sales codes; split them like the tax tabs do.
+  const rows = geTransactions.map((tx) => ({
+    ...tx,
+    ...normalizeTaxCodeAssignment(tx.taxCodes, tx.provinceTaxCodes, taxCodes),
+  }));
+  const generated = generateAutomaticEntries(rows, {
       periodType,
       taxRateByCode: rateMap,
       customStart,
       customEnd,
       inputTaxAccount,
       outputTaxAccount,
+      outputPstAccount: taxAccounts.outputPst,
+      recoverableQstAccount: taxAccounts.recoverableQst,
     },
   );
 

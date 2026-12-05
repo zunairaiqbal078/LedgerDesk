@@ -34,7 +34,9 @@ export function TaxRangeSummary({
               return (
                 <div key={m.label} className="gst-period-metric">
                   <span className="k">{m.label}</span>
-                  <span className={`v ${payableClass}`}>${m.value.toFixed(2)}</span>
+                  <span className={`v ${payableClass}`}>
+                    {m.value < 0 ? "-" : ""}${Math.abs(m.value).toFixed(2)}
+                  </span>
                 </div>
               );
             })}

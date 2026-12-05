@@ -1,5 +1,6 @@
 import { GeneralEntriesWorkspace } from "@/components/general-entries-workspace";
 import { prisma } from "@/lib/db";
+import { pickTaxAccounts } from "@/lib/general-entries";
 import { canEditTransactions } from "@/lib/permissions";
 import { requireOrgContext } from "@/lib/session";
 
@@ -18,14 +19,7 @@ export default async function GeneralEntriesPane() {
     }),
   ]);
 
-  const defaultInputTax =
-    accounts.find((a) => /recoverable|itc|gst paid/i.test(a.name)) ??
-    accounts.find((a) => a.number === "2150") ??
-    null;
-  const defaultOutputTax =
-    accounts.find((a) => /payable|gst collected|hst payable/i.test(a.name)) ??
-    accounts.find((a) => a.number === "2100") ??
-    null;
+  const { inputTax: defaultInputTax, outputTax: defaultOutputTax } = pickTaxAccounts(accounts);
 
   return (
     <GeneralEntriesWorkspace
