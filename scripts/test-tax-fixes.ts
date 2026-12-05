@@ -60,6 +60,24 @@ async function main() {
   ], CATALOG);
   eq("summary card: ITC 10 - collected 50 = -40", sum.salesTaxAmount, -40);
 
+  // Transactions rows pass the shown tax as a manual amount; every screen must agree to the cent.
+  const both = { moneyIn: 150, moneyOut: 0, taxCodes: ["GST5"], provinceTaxCodes: ["BC PST7"], taxMode: "INCLUSIVE" as const };
+  const auto = calculateTransactionAmounts(both, CATALOG);
+  const shown = calculateTransactionAmounts({ ...both, salesTaxAmountOverride: auto.salesTaxAmount, provinceTaxAmountOverride: auto.provinceTaxAmount }, CATALOG);
+  const row = tx({ moneyIn: 150, provinceTaxCodes: ["BC PST7"] });
+  eq("same net on summary, row, GST and PST tabs", [auto.netAmount, shown.netAmount, gst([row]).taxableSales, pst([row]).taxableSales], [133.92, 133.92, 133.92, 133.92]);
+  let mismatches = 0;
+  for (let cents = 1; cents <= 200000; cents++) {
+    const amount = cents / 100;
+    const c = calculateTransactionAmounts({ ...both, moneyIn: amount }, CATALOG);
+    const r = tx({ moneyIn: amount, provinceTaxCodes: ["BC PST7"] });
+    const g = gst([r]).lines[0]!;
+    const p = pst([r]).lines[0]!;
+    if (c.netAmount !== g.net || g.net !== p.net || c.salesTaxAmount !== g.tax || c.provinceTaxAmount !== p.tax) mismatches++;
+    else if (Math.round((c.netAmount + c.salesTaxAmount + c.provinceTaxAmount) * 100) !== cents) mismatches++;
+  }
+  eq("0.01 to 2000.00: screens agree and net + taxes = amount", mismatches, 0);
+
   // Live rows vs saved folder snapshots
   const live = (id: string, taxCodes: string[]) => ({ id, bankAccountId: "b", date: new Date("2026-06-15T00:00:00Z"),
     description: "Fee", moneyIn: 105, moneyOut: 0, accountNumber: null, accountName: null, taxCodes,

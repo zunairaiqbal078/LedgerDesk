@@ -53,18 +53,11 @@ export function calculateTransactionAmounts(
       netAmount = round2(gross);
     } else {
       // Inclusive: GST/HST and PST components (matches tax-reports taxAmountFor split)
-      const totalTax =
-        combinedRate > 0 ? taxAmountForRate(gross, combinedRate, mode) : 0;
-      salesTaxAmount =
-        combinedRate > 0
-          ? round2((gross * (salesRate / 100)) / (1 + combinedRate / 100))
-          : 0;
-      provinceTaxAmount =
-        combinedRate > 0
-          ? round2((gross * (provinceRate / 100)) / (1 + combinedRate / 100))
-          : 0;
+      salesTaxAmount = round2((gross * (salesRate / 100)) / (1 + combinedRate / 100));
+      provinceTaxAmount = round2((gross * (provinceRate / 100)) / (1 + combinedRate / 100));
       taxAmount = round2(salesTaxAmount + provinceTaxAmount);
-      netAmount = round2(gross - totalTax);
+      // From the rounded taxes, so net + GST + PST always adds back to the amount.
+      netAmount = round2(gross - taxAmount);
     }
   }
 

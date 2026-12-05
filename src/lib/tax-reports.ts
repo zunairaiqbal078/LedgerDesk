@@ -135,7 +135,7 @@ export function buildPeriods(
  * Matches reference converter (`ledgerdesk_statement_converter`):
  * - Exclusive: kindTax = gross × kindRate/100; net = gross
  * - Inclusive with GST+PST: kindTax = gross × (kindRate/100) / (1 + totalRate/100);
- *   net = gross − total embedded tax (all GST/HST+PST rates)
+ *   net = gross − the rounded GST/HST − the rounded PST, so the three always add up
  */
 export function taxAmountFor(
   grossIn: number,
@@ -144,12 +144,12 @@ export function taxAmountFor(
   mode: "INCLUSIVE" | "EXCLUSIVE" | "KEEP",
   kindFilter: "GST_HST" | "PST",
 ) {
-  const kindRate = codes
-    .filter((c) => c.kind === kindFilter)
-    .reduce((sum, c) => sum + Number(c.rate), 0);
-  const totalRate = codes
-    .filter((c) => c.kind === "GST_HST" || c.kind === "PST")
-    .reduce((sum, c) => sum + Number(c.rate), 0);
+  const rateOf = (kind: "GST_HST" | "PST") =>
+    codes.filter((c) => c.kind === kind).reduce((sum, c) => sum + Number(c.rate), 0);
+  const gstRate = rateOf("GST_HST");
+  const pstRate = rateOf("PST");
+  const kindRate = kindFilter === "GST_HST" ? gstRate : pstRate;
+  const totalRate = gstRate + pstRate;
 
   const gross = grossIn > 0 ? grossIn : grossOut;
   const direction = grossIn > 0 ? "in" : "out";
@@ -165,13 +165,9 @@ export function taxAmountFor(
     tax = (gross * kindRate) / 100;
     net = gross;
   } else {
-    tax =
-      totalRate > 0
-        ? (gross * (kindRate / 100)) / (1 + totalRate / 100)
-        : 0;
-    const totalTax =
-      totalRate > 0 ? gross - gross / (1 + totalRate / 100) : 0;
-    net = gross - totalTax;
+    const share = (rate: number) => round2((gross * (rate / 100)) / (1 + totalRate / 100));
+    tax = share(kindRate);
+    net = gross - share(gstRate) - share(pstRate);
   }
 
   return {
@@ -182,7 +178,7 @@ export function taxAmountFor(
 }
 
 function round2(n: number) {
-  return Math.round(n * 100) / 100;
+  return Math.round((n + Number.EPSILON) * 100) / 100;
 }
 
 /** taxAmountFor plus any manual GST / PST amounts, so reports match the Transactions page. */
