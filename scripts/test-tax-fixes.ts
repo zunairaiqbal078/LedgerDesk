@@ -1,7 +1,8 @@
 /**
  * GST/PST regression checks.  Run: pnpm test:tax
  */
-import { calculateGstSummary, calculatePstSummary, type TaxCodeInfo, type TxForTax } from "../src/lib/tax-reports";
+import { calculateGstSummary, calculatePstSummary, normalizeTaxCodeAssignment, type TaxCodeInfo, type TxForTax } from "../src/lib/tax-reports";
+import { preferNoTaxCode, toggleTaxSelection } from "../src/lib/tax-helpers";
 import { calculateTransactionAmounts, summarizeTransactions } from "../src/lib/transaction-math";
 import { generateAutomaticEntries, pickTaxAccounts, type GeTx } from "../src/lib/general-entries";
 import { parseStatementText } from "../src/lib/statement-text";
@@ -77,6 +78,16 @@ async function main() {
     else if (Math.round((c.netAmount + c.salesTaxAmount + c.provinceTaxAmount) * 100) !== cents) mismatches++;
   }
   eq("0.01 to 2000.00: screens agree and net + taxes = amount", mismatches, 0);
+
+  // Choosing "None" for PST
+  const picker = [{ code: "NONE", rate: 0 }, { code: "EXEMPT", rate: 0 }, { code: "BC PST7", rate: 7 }];
+  eq("ticking NONE unticks the PST code", toggleTaxSelection(["BC PST7"], "NONE", picker), ["NONE"]);
+  eq("ticking a PST code unticks NONE", toggleTaxSelection(["NONE"], "BC PST7", picker), ["BC PST7"]);
+  eq("bulk edit keeps only the no-tax code", preferNoTaxCode(["BC PST7", "NONE"], picker), ["NONE"]);
+  const kinds = [{ code: "GST5", kind: "GST_HST" }, { code: "BC PST7", kind: "PST" }, { code: "NONE", kind: "NONE" }];
+  eq("PST NONE stays in the PST column", normalizeTaxCodeAssignment(["GST5"], ["NONE"], kinds), { taxCodes: ["GST5"], provinceTaxCodes: ["NONE"] });
+  eq("NONE can be chosen for both taxes", normalizeTaxCodeAssignment(["NONE"], ["NONE"], kinds), { taxCodes: ["NONE"], provinceTaxCodes: ["NONE"] });
+  eq("PST code picked as sales tax still moves", normalizeTaxCodeAssignment(["BC PST7"], [], kinds), { taxCodes: [], provinceTaxCodes: ["BC PST7"] });
 
   // Live rows vs saved folder snapshots
   const live = (id: string, taxCodes: string[]) => ({ id, bankAccountId: "b", date: new Date("2026-06-15T00:00:00Z"),

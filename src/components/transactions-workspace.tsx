@@ -1286,7 +1286,7 @@ export function TransactionsWorkspace({
     }
     const allowed =
       mode === "pst"
-        ? codes.filter((c) => taxCodes.find((x) => x.code === c)?.kind === "PST")
+        ? codes.filter((c) => provinceTaxOptions.some((x) => x.code === c))
         : codes.filter((c) => {
             const t = taxCodes.find((x) => x.code === c);
             return !t?.kind || t.kind === "GST_HST" || t.kind === "NONE" || t.kind === "OTHER";
@@ -1307,6 +1307,8 @@ export function TransactionsWorkspace({
       formData.set("id", txId);
       formData.set("taxCodes", nextSales.join(","));
       formData.set("provinceTaxCodes", nextPst.join(","));
+      // A new code replaces any amount typed by hand for that tax; the other tax keeps its own.
+      formData.set(mode === "pst" ? "provinceTaxAmountOverride" : "salesTaxAmountOverride", "");
       const result = await updateTransactionCategoryAction(undefined, formData);
       if (result.ok && result.patch) {
         handlePatched(result.patch);

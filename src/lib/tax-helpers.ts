@@ -40,6 +40,34 @@ export function filterProvinceTaxPickerOptions<T extends { code: string; kind?: 
   });
 }
 
+type RatedCode = { code: string; rate?: number | string | null };
+
+/**
+ * A 0% code (NONE, EXEMPT, ZERO) means "no tax", so it cannot sit next to another code:
+ * ticking it clears the others, and ticking a taxed code clears it.
+ */
+export function toggleTaxSelection(
+  selected: string[],
+  clicked: string,
+  catalog: RatedCode[],
+): string[] {
+  if (selected.includes(clicked)) return selected.filter((c) => c !== clicked);
+  const isZero = zeroRateCheck(catalog);
+  if (isZero(clicked)) return [clicked];
+  return [...selected.filter((c) => !isZero(c)), clicked];
+}
+
+/** For plain multi-selects: if a "no tax" code is among the choices, it is the only one kept. */
+export function preferNoTaxCode(selected: string[], catalog: RatedCode[]): string[] {
+  const zero = selected.find(zeroRateCheck(catalog));
+  return zero ? [zero] : selected;
+}
+
+function zeroRateCheck(catalog: RatedCode[]) {
+  const rates = new Map(catalog.map((t) => [t.code, Number(t.rate)]));
+  return (code: string) => rates.get(code) === 0;
+}
+
 export function splitTaxCodesByKind(
   codes: string[],
   catalog: { code: string; kind: string }[],

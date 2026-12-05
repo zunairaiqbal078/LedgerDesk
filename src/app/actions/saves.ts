@@ -539,10 +539,14 @@ export async function updateTransactionCategoryAction(
     ? String(formData.get("description") ?? existing.description)
     : existing.description;
 
-  // Apply chart defaults when category chosen and no tax selected
+  // Apply chart defaults only when a category is newly chosen and no tax is selected;
+  // otherwise clearing a tax code would bring the default straight back.
+  const categoryChanged =
+    (accountName ?? "") !== (existing.accountName ?? "") ||
+    (accountNumber ?? "") !== (existing.accountNumber ?? "");
   let finalSalesTax = taxCodes;
   let finalProvinceTax = provinceTaxCodes;
-  if (accountName && taxCodes.length === 0 && provinceTaxCodes.length === 0) {
+  if (categoryChanged && accountName && taxCodes.length === 0 && provinceTaxCodes.length === 0) {
     const account = await prisma.chartAccount.findFirst({
       where: {
         organizationId: organization.id,
