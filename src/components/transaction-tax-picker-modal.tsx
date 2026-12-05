@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
+import { toggleTaxSelection } from "@/lib/tax-helpers";
 
 type TaxOption = {
   code: string;
@@ -53,12 +54,7 @@ export function TransactionTaxPickerModal({
   if (!open) return null;
 
   function toggle(code: string) {
-    setPicked((prev) => {
-      const next = new Set(prev);
-      if (next.has(code)) next.delete(code);
-      else next.add(code);
-      return next;
-    });
+    setPicked((prev) => new Set(toggleTaxSelection([...prev], code, taxOptions)));
   }
 
   const title = mode === "pst" ? "Select PST Code" : "Select Sales Tax Code";

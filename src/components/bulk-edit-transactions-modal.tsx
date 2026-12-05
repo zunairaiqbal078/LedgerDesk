@@ -5,6 +5,7 @@ import { toast } from "sonner";
 import { bulkCategorizeAction } from "@/app/actions/books";
 import { NONE_CHART_ACCOUNT } from "@/lib/org-defaults";
 import {
+  preferNoTaxCode,
   filterProvinceTaxPickerOptions,
   filterSalesTaxPickerOptions,
 } from "@/lib/tax-helpers";
@@ -143,14 +144,11 @@ export function BulkEditTransactionsModal({
     }
     if (applySalesTax) {
       formData.set("applySalesTax", "true");
-      formData.set("taxCodes", selectedSalesTaxes.join(","));
+      formData.set("taxCodes", preferNoTaxCode(selectedSalesTaxes, taxCodes).join(","));
     }
     if (applyPstTax) {
       formData.set("applyPstTax", "true");
-      const pstPayload = selectedPstTaxes.includes("NONE")
-        ? selectedPstTaxes.filter((c) => c !== "NONE").join(",")
-        : selectedPstTaxes.join(",");
-      formData.set("provinceTaxCodes", pstPayload);
+      formData.set("provinceTaxCodes", preferNoTaxCode(selectedPstTaxes, taxCodes).join(","));
     }
     if (applyTaxMode) {
       formData.set("applyTaxMode", "true");

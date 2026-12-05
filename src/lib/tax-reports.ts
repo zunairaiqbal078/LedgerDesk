@@ -28,7 +28,10 @@ function allTaxCodesForTx(tx: TxForTax) {
   return [...tx.taxCodes, ...(tx.provinceTaxCodes ?? [])];
 }
 
-/** Keep GST/HST/NONE/OTHER in taxCodes and PST/QST/RST in provinceTaxCodes. */
+/**
+ * Keep GST/HST/OTHER in taxCodes and PST/QST/RST in provinceTaxCodes.
+ * "No tax" codes (NONE / EXEMPT) stay in whichever column they were chosen for.
+ */
 export function normalizeTaxCodeAssignment(
   taxCodes: string[],
   provinceTaxCodes: string[],
@@ -37,13 +40,20 @@ export function normalizeTaxCodeAssignment(
   const kindByCode = new Map(catalog.map((t) => [t.code, t.kind]));
   const sales: string[] = [];
   const pst: string[] = [];
-  const seen = new Set<string>();
-  for (const code of [...taxCodes, ...provinceTaxCodes]) {
-    const trimmed = String(code ?? "").trim();
-    if (!trimmed || seen.has(trimmed)) continue;
-    seen.add(trimmed);
-    if (kindByCode.get(trimmed) === "PST") pst.push(trimmed);
-    else sales.push(trimmed);
+  const add = (list: string[], code: string) => {
+    if (!list.includes(code)) list.push(code);
+  };
+  for (const [codes, own] of [
+    [taxCodes, sales],
+    [provinceTaxCodes, pst],
+  ] as const) {
+    for (const code of codes) {
+      const trimmed = String(code ?? "").trim();
+      if (!trimmed) continue;
+      const kind = kindByCode.get(trimmed);
+      if (kind === "NONE") add(own, trimmed);
+      else add(kind === "PST" ? pst : sales, trimmed);
+    }
   }
   return { taxCodes: sales, provinceTaxCodes: pst };
 }
